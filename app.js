@@ -1,40 +1,34 @@
 (() => {
-  const { meta, pages, activities, dictionary } = window.STORY_DATA;
+  const { pages, activities, dictionary } = window.STORY_DATA;
+  const manifest = window.AUDIO_MANIFEST || { passages: {}, words: {} };
 
   const state = {
-    currentPage: 1,
-    viewAllPages: false,
-    showScanByPage: {},
     showTransByPassage: {},
+    showAllTrans: false,
     repeatPassageId: null,
     playingPassageId: null,
     isPlayingAll: false,
     playQueue: [],
     selectedWordKey: null,
     wordbook: JSON.parse(localStorage.getItem("crazy_computer_wordbook") || "[]"),
-    voices: [],
-    selectedVoiceURI: localStorage.getItem("crazy_computer_voice") || "",
-    rate: parseFloat(localStorage.getItem("crazy_computer_rate") || "0.85"),
+    rate: parseFloat(localStorage.getItem("crazy_computer_rate") || "1.0"),
     matchSelectedWord: null,
     matchedIds: new Set()
   };
 
-  // DOM refs
-  const pagesContainer = document.getElementById("story-pages-container");
-  const pagePills = document.getElementById("page-pills");
-  const pageIndicator = document.getElementById("page-indicator");
-  const prevPageBtn = document.getElementById("prev-page-btn");
-  const nextPageBtn = document.getElementById("next-page-btn");
-  const viewAllBtn = document.getElementById("view-all-pages-btn");
-  const pageNavFooter = document.getElementById("page-nav-footer");
+  // Dedicated studio audio players
+  const passageAudio = new Audio();
+  const wordAudio = new Audio();
+  let syncRafId = null;
 
+  // DOM refs
+  const storyContainer = document.getElementById("story-continuous-container");
   const playAllBtn = document.getElementById("play-all-btn");
-  const playAllIcon = document.getElementById("play-all-icon");
   const playAllLabel = document.getElementById("play-all-label");
   const stopAllBtn = document.getElementById("stop-all-btn");
   const speedSelect = document.getElementById("speed-select");
-  const voiceSelect = document.getElementById("voice-select");
   const autoSpeakCheckbox = document.getElementById("auto-speak-word");
+  const showAllTransCheckbox = document.getElementById("show-all-trans");
 
   const popover = document.getElementById("word-popover");
   const popWord = document.getElementById("pop-word");
@@ -46,6 +40,12 @@
   const popSaveBtn = document.getElementById("pop-save-btn");
   const popCloseBtn = document.getElementById("pop-close-btn");
 
+  const scanModal = document.getElementById("scan-modal");
+  const scanModalImg = document.getElementById("scan-modal-img");
+  const scanModalTitle = document.getElementById("scan-modal-title");
+  const scanModalClose = document.getElementById("scan-modal-close");
+  const scanModalBackdrop = document.getElementById("scan-modal-backdrop");
+
   const wordbookCount = document.getElementById("wordbook-count");
   const wordbookGrid = document.getElementById("wordbook-grid");
   const wordbookSearch = document.getElementById("wordbook-search");
@@ -54,11 +54,9 @@
   const themeToggle = document.getElementById("theme-toggle");
   if (localStorage.getItem("crazy_computer_theme") === "dark") {
     document.body.classList.add("theme-dark");
-    themeToggle.textContent = "☀️";
   }
   themeToggle.addEventListener("click", () => {
     const isDark = document.body.classList.toggle("theme-dark");
-    themeToggle.textContent = isDark ? "☀️" : "🌙";
     localStorage.setItem("crazy_computer_theme", isDark ? "dark" : "paper");
   });
 
@@ -73,95 +71,78 @@
     });
   });
 
-  // Speech Synthesis setup
+  // Speed & Global Translation Toggle
   speedSelect.value = String(state.rate);
   speedSelect.addEventListener("change", () => {
     state.rate = parseFloat(speedSelect.value);
     localStorage.setItem("crazy_computer_rate", String(state.rate));
+    passageAudio.playbackRate = state.rate;
   });
 
-  function loadVoices() {
-    if (!("speechSynthesis" in window)) return;
-    const all = window.speechSynthesis.getVoices();
-    const enVoices = all.filter((v) => v.lang.toLowerCase().startsWith("en"));
-    state.voices = enVoices.length ? enVoices : all;
-    voiceSelect.innerHTML = "";
-    if (!state.voices.length) {
-      voiceSelect.innerHTML = '<option value="">الصوت الافتراضي</option>';
-      return;
-    }
-    state.voices.forEach((v) => {
-      const opt = document.createElement("option");
-      opt.value = v.voiceURI;
-      opt.textContent = `${v.name} (${v.lang})`;
-      voiceSelect.appendChild(opt);
-    });
-    const preferred =
-      state.voices.find((v) => v.voiceURI === state.selectedVoiceURI) ||
-      state.voices.find((v) => /gb|uk/i.test(v.lang) && /natural|google|libby|daniel|ryan/i.test(v.name)) ||
-      state.voices.find((v) => /en-gb|en-us/i.test(v.lang)) ||
-      state.voices[0];
-    if (preferred) {
-      voiceSelect.value = preferred.voiceURI;
-      state.selectedVoiceURI = preferred.voiceURI;
-    }
-  }
-
-  if ("speechSynthesis" in window) {
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-  }
-
-  voiceSelect.addEventListener("change", () => {
-    state.selectedVoiceURI = voiceSelect.value;
-    localStorage.setItem("crazy_computer_voice", state.selectedVoiceURI);
+  showAllTransCheckbox.addEventListener("change", () => {
+    state.showAllTrans = showAllTransCheckbox.checked;
+    pages.forEach((p) => p.passages.forEach((pas) => {
+      state.showTransByPassage[pas.id] = state.showAllTrans;
+    }));
+    renderStory();
   });
 
-  function getSelectedVoice() {
-    return state.voices.find((v) => v.voiceURI === state.selectedVoiceURI) || null;
+  // Modal for original book page scan
+  function openScanModal(src, title) {
+    scanModalImg.src = src;
+    scanModalTitle.textContent = title;
+    scanModal.hidden = false;
   }
+  function closeScanModal() {
+    scanModal.hidden = true;
+    scanModalImg.src = "";
+  }
+  scanModalClose.addEventListener("click", closeScanModal);
+  scanModalBackdrop.addEventListener("click", closeScanModal);
 
-  let fallbackTimer = null;
+  // Audio playback helpers (Studio Neural MP3s + exact millisecond word sync)
   function clearSpeakingHighlights() {
-    if (fallbackTimer) {
-      clearInterval(fallbackTimer);
-      fallbackTimer = null;
+    if (syncRafId) {
+      cancelAnimationFrame(syncRafId);
+      syncRafId = null;
     }
     document.querySelectorAll(".word-token.speaking").forEach((el) => el.classList.remove("speaking"));
     document.querySelectorAll(".passage-box.playing").forEach((el) => el.classList.remove("playing"));
   }
 
-  function stopSpeech() {
+  function stopAllAudio() {
     state.isPlayingAll = false;
     state.playQueue = [];
     state.playingPassageId = null;
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    passageAudio.pause();
+    passageAudio.currentTime = 0;
+    wordAudio.pause();
     clearSpeakingHighlights();
     updateAudioButtons();
   }
 
-  function speakText(text, rateMultiplier = 1.0) {
-    if (!("speechSynthesis" in window)) return;
-    stopSpeech();
-    const utt = new SpeechSynthesisUtterance(text);
-    const v = getSelectedVoice();
-    if (v) utt.voice = v;
-    utt.lang = v?.lang || "en-GB";
-    utt.rate = Math.max(0.5, Math.min(1.5, state.rate * rateMultiplier));
-    window.speechSynthesis.speak(utt);
+  function playAudioFile(src, rate = 1.0) {
+    wordAudio.pause();
+    wordAudio.src = src;
+    wordAudio.playbackRate = rate;
+    wordAudio.play().catch(() => {});
   }
 
-  function speakPassage(passageId, onComplete) {
-    if (!("speechSynthesis" in window)) {
-      alert("المتصفح الحالي لا يدعم النطق الصوتي (Web Speech API).");
-      return;
+  function speakWord(rawWord) {
+    const key = rawWord.replace(/\s*\(.*?\)/g, "").trim().toLowerCase();
+    const mapped = manifest.words && manifest.words[key];
+    if (mapped) {
+      playAudioFile(mapped, 1.0);
+    } else if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(key);
+      utt.lang = "en-GB";
+      window.speechSynthesis.speak(utt);
     }
-    const passageObj = pages.flatMap((p) => p.passages).find((pas) => pas.id === passageId);
-    if (!passageObj) return;
+  }
 
-    window.speechSynthesis.cancel();
+  function playPassage(passageId, onComplete) {
+    passageAudio.pause();
     clearSpeakingHighlights();
 
     state.playingPassageId = passageId;
@@ -171,52 +152,54 @@
     if (box) box.classList.add("playing");
 
     const tokens = box ? Array.from(box.querySelectorAll(".word-token")) : [];
-    const utt = new SpeechSynthesisUtterance(passageObj.en);
-    const v = getSelectedVoice();
-    if (v) utt.voice = v;
-    utt.lang = v?.lang || "en-GB";
-    utt.rate = state.rate;
+    const timings = (manifest.passages && manifest.passages[passageId]) || [];
 
-    let boundaryFired = false;
-    utt.onboundary = (ev) => {
-      if (ev.name !== "word") return;
-      boundaryFired = true;
-      if (fallbackTimer) {
-        clearInterval(fallbackTimer);
-        fallbackTimer = null;
-      }
-      const charIdx = ev.charIndex;
-      let match = null;
-      for (const tok of tokens) {
-        const start = parseInt(tok.dataset.start, 10);
-        const end = parseInt(tok.dataset.end, 10);
-        if (charIdx >= start && charIdx <= end) {
-          match = tok;
+    // Align timing entries sequentially to rendered word tokens
+    const aligned = [];
+    let tokCursor = 0;
+    for (const tm of timings) {
+      const cleanT = tm.t.toLowerCase().replace(/[^a-z']/g, "");
+      if (!cleanT) continue;
+      for (let j = tokCursor; j < Math.min(tokCursor + 4, tokens.length); j++) {
+        const cleanTok = tokens[j].dataset.key.replace(/[^a-z']/g, "");
+        if (cleanTok === cleanT || cleanTok.startsWith(cleanT) || cleanT.startsWith(cleanTok)) {
+          aligned.push({ el: tokens[j], start: tm.s, end: tm.s + Math.max(tm.d, 0.14) });
+          tokCursor = j + 1;
           break;
         }
       }
-      if (match) {
-        tokens.forEach((t) => t.classList.remove("speaking"));
-        match.classList.add("speaking");
+    }
+
+    passageAudio.src = `assets/audio/passages/${passageId}.mp3`;
+    passageAudio.playbackRate = state.rate;
+
+    const syncLoop = () => {
+      if (state.playingPassageId !== passageId || passageAudio.paused) return;
+      const t = passageAudio.currentTime;
+      let activeEl = null;
+      for (const item of aligned) {
+        if (t >= item.start && t <= item.end + 0.06) {
+          activeEl = item.el;
+          break;
+        }
       }
+      if (activeEl) {
+        tokens.forEach((el) => {
+          if (el !== activeEl) el.classList.remove("speaking");
+        });
+        activeEl.classList.add("speaking");
+      }
+      syncRafId = requestAnimationFrame(syncLoop);
     };
 
-    // Graceful fallback if browser voice doesn't emit word boundaries
-    let idx = 0;
-    const approxMsPerWord = Math.max(210, Math.round(350 / state.rate));
-    fallbackTimer = setInterval(() => {
-      if (boundaryFired || !tokens.length) return;
-      tokens.forEach((t) => t.classList.remove("speaking"));
-      if (idx < tokens.length) {
-        tokens[idx].classList.add("speaking");
-        idx++;
-      }
-    }, approxMsPerWord);
+    passageAudio.onplay = () => {
+      syncRafId = requestAnimationFrame(syncLoop);
+    };
 
-    utt.onend = () => {
+    passageAudio.onended = () => {
       clearSpeakingHighlights();
       if (state.repeatPassageId === passageId && !state.isPlayingAll) {
-        speakPassage(passageId);
+        playPassage(passageId);
         return;
       }
       state.playingPassageId = null;
@@ -224,68 +207,61 @@
       if (onComplete) onComplete();
     };
 
-    utt.onerror = () => {
+    passageAudio.onerror = () => {
       clearSpeakingHighlights();
       state.playingPassageId = null;
       updateAudioButtons();
     };
 
-    window.speechSynthesis.speak(utt);
+    passageAudio.play().catch(() => {
+      clearSpeakingHighlights();
+      state.playingPassageId = null;
+      updateAudioButtons();
+    });
   }
 
   function playFullStory() {
     if (state.isPlayingAll) {
-      stopSpeech();
+      stopAllAudio();
       return;
     }
     state.isPlayingAll = true;
-    state.playQueue = [];
-    pages.forEach((p) => {
-      p.passages.forEach((pas) => {
-        state.playQueue.push({ pageNumber: p.pageNumber, passageId: pas.id });
-      });
-    });
+    state.playQueue = pages.flatMap((p) => p.passages.map((pas) => pas.id));
     playNextInQueue();
   }
 
   function playNextInQueue() {
     if (!state.isPlayingAll || !state.playQueue.length) {
-      stopSpeech();
+      stopAllAudio();
       return;
     }
-    const next = state.playQueue.shift();
-    if (!state.viewAllPages && state.currentPage !== next.pageNumber) {
-      state.currentPage = next.pageNumber;
-      renderStory();
-    }
+    const nextId = state.playQueue.shift();
     updateAudioButtons();
-    const box = document.querySelector(`.passage-box[data-passage-id="${next.passageId}"]`);
+    const box = document.querySelector(`.passage-box[data-passage-id="${nextId}"]`);
     if (box) box.scrollIntoView({ behavior: "smooth", block: "center" });
-    speakPassage(next.passageId, playNextInQueue);
+    playPassage(nextId, playNextInQueue);
   }
 
   function updateAudioButtons() {
     if (state.isPlayingAll) {
-      playAllIcon.textContent = "⏹";
-      playAllLabel.textContent = "إيقاف القصة";
+      playAllLabel.textContent = "إيقاف القراءة";
       stopAllBtn.hidden = false;
     } else {
-      playAllIcon.textContent = "▶";
-      playAllLabel.textContent = "تشغيل القصة كاملة";
+      playAllLabel.textContent = "الاستماع للقصة كاملة";
       stopAllBtn.hidden = !state.playingPassageId;
     }
 
     document.querySelectorAll(".play-passage-btn").forEach((btn) => {
       const id = btn.dataset.passageId;
       const isPlaying = state.playingPassageId === id;
-      btn.textContent = isPlaying ? "⏹ إيقاف المقطع" : "▶ تشغيل المقطع";
+      btn.textContent = isPlaying ? "إيقاف المقطع" : "استماع للمقطع";
       btn.classList.toggle("btn-primary", !isPlaying);
       btn.classList.toggle("btn-outline", isPlaying);
     });
   }
 
   playAllBtn.addEventListener("click", playFullStory);
-  stopAllBtn.addEventListener("click", stopSpeech);
+  stopAllBtn.addEventListener("click", stopAllAudio);
 
   // Word tokenization
   function renderTokenizedText(text) {
@@ -303,8 +279,6 @@
       span.textContent = word;
       span.dataset.word = word;
       span.dataset.key = word.toLowerCase();
-      span.dataset.start = String(m.index);
-      span.dataset.end = String(m.index + word.length);
       span.addEventListener("click", (e) => {
         e.stopPropagation();
         onWordClick(span, word);
@@ -339,7 +313,7 @@
       }
     } else {
       popPos.textContent = "كلمة";
-      popAr.textContent = "اضغطي استمع لسماع النطق";
+      popAr.textContent = "استمعي للنطق";
       popEn.textContent = rawWord;
       popBase.hidden = true;
     }
@@ -348,13 +322,13 @@
     positionPopover(spanEl);
 
     if (autoSpeakCheckbox.checked) {
-      speakText(rawWord, 0.92);
+      speakWord(rawWord);
     }
   }
 
   function positionPopover(anchorEl) {
     popover.hidden = false;
-    if (window.innerWidth <= 640) return; // CSS handles mobile bottom sheet
+    if (window.innerWidth <= 640) return;
     const rect = anchorEl.getBoundingClientRect();
     const popRect = popover.getBoundingClientRect();
     let top = rect.bottom + 10;
@@ -382,12 +356,12 @@
   });
 
   popSpeakBtn.addEventListener("click", () => {
-    if (popWord.textContent) speakText(popWord.textContent, 0.9);
+    if (popWord.textContent) speakWord(popWord.textContent);
   });
 
   function updateSaveBtnState() {
     const saved = state.wordbook.includes(state.selectedWordKey);
-    popSaveBtn.textContent = saved ? "⭐ محفوظة" : "☆ حفظ";
+    popSaveBtn.textContent = saved ? "محفوظة" : "حفظ";
   }
 
   popSaveBtn.addEventListener("click", () => {
@@ -403,88 +377,35 @@
     renderWordbook();
   });
 
-  // Custom crisp SVG illustrations per page
-  function getSceneSVG(type) {
-    const scenes = {
-      intro: `<svg viewBox="0 0 600 210" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="210" fill="#EFF6FF"/><circle cx="510" cy="48" r="28" fill="#FDE68A"/><rect x="210" y="38" width="180" height="115" rx="14" fill="#1E293B"/><rect x="224" y="52" width="152" height="82" rx="8" fill="#38BDF8"/><text x="300" y="98" text-anchor="middle" font-size="22" font-weight="bold" fill="#0F172A">HELLO GEORGE!</text><path d="M210 95 Q165 80 155 110" stroke="#1E293B" stroke-width="10" fill="none" stroke-linecap="round"/><path d="M390 95 Q435 80 445 110" stroke="#1E293B" stroke-width="10" fill="none" stroke-linecap="round"/><path d="M260 153 L250 190 M340 153 L350 190" stroke="#1E293B" stroke-width="10" stroke-linecap="round"/><polygon points="110,165 170,145 160,185" fill="#F59E0B"/><circle cx="145" cy="162" r="5" fill="#DC2626"/></svg>`,
-      goal: `<svg viewBox="0 0 600 210" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="210" fill="#F0FDF4"/><rect x="190" y="35" width="220" height="130" rx="12" fill="#0F172A"/><rect x="204" y="48" width="192" height="96" rx="6" fill="#16A34A"/><circle cx="300" cy="96" r="26" fill="none" stroke="#fff" stroke-width="3"/><text x="300" y="104" text-anchor="middle" font-size="24" font-weight="bold" fill="#FEF08A">GOAL!!</text><circle cx="115" cy="115" r="34" fill="#FDBA74"/><circle cx="104" cy="108" r="4" fill="#1E293B"/><circle cx="126" cy="108" r="4" fill="#1E293B"/><path d="M103 125 Q115 135 127 125" stroke="#1E293B" stroke-width="3" fill="none"/></svg>`,
-      talking: `<svg viewBox="0 0 600 210" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="210" fill="#EEF2FF"/><rect x="220" y="40" width="170" height="120" rx="14" fill="#334155"/><rect x="234" y="54" width="142" height="84" rx="8" fill="#E0F2FE"/><circle cx="280" cy="88" r="7" fill="#1E293B"/><circle cx="330" cy="88" r="7" fill="#1E293B"/><path d="M278 114 Q305 130 332 114" stroke="#1E293B" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="415" y="26" width="150" height="50" rx="14" fill="#fff" stroke="#2563EB" stroke-width="3"/><text x="490" y="57" text-anchor="middle" font-size="16" font-weight="bold" fill="#2563EB">I am your friend!</text></svg>`,
-      pizza: `<svg viewBox="0 0 600 210" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="210" fill="#FFFBEB"/><rect x="210" y="34" width="170" height="115" rx="14" fill="#1E293B"/><rect x="224" y="48" width="142" height="80" rx="8" fill="#FEF3C7"/><text x="295" y="96" text-anchor="middle" font-size="22" font-weight="bold" fill="#B45309">YUM! PIZZA!</text><path d="M210 90 L130 115" stroke="#1E293B" stroke-width="10" stroke-linecap="round"/><polygon points="80,105 140,95 125,145" fill="#F59E0B"/><circle cx="115" cy="115" r="6" fill="#DC2626"/><circle cx="128" cy="108" r="5" fill="#DC2626"/><path d="M255 149 L245 190 M335 149 L355 190" stroke="#1E293B" stroke-width="10" stroke-linecap="round"/></svg>`,
-      "library-walk": `<svg viewBox="0 0 600 210" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="210" fill="#F8FAFC"/><rect x="40" y="160" width="520" height="24" rx="6" fill="#CBD5E1"/><rect x="380" y="38" width="170" height="122" rx="8" fill="#E2E8F0" stroke="#94A3B8" stroke-width="3"/><text x="465" y="72" text-anchor="middle" font-size="18" font-weight="bold" fill="#334155">LIBRARY</text><rect x="445" y="102" width="40" height="58" fill="#2563EB"/><rect x="170" y="65" width="90" height="65" rx="10" fill="#1E293B"/><path d="M195 130 L185 162 M235 130 L250 162" stroke="#1E293B" stroke-width="8" stroke-linecap="round"/></svg>`,
-      "evil-power": `<svg viewBox="0 0 600 210" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="210" fill="#1E1B4B"/><polygon points="120,40 155,95 135,95 165,155 110,105 130,105" fill="#FACC15"/><polygon points="470,40 445,95 465,95 435,155 490,105 470,105" fill="#FACC15"/><rect x="215" y="36" width="170" height="124" rx="14" fill="#334155" stroke="#EF4444" stroke-width="4"/><rect x="230" y="50" width="140" height="86" rx="8" fill="#0F172A"/><path d="M258 78 L285 90 M342 78 L315 90" stroke="#EF4444" stroke-width="5" stroke-linecap="round"/><path d="M265 118 Q300 105 335 118" stroke="#EF4444" stroke-width="5" fill="none"/></svg>`,
-      supercomputer: `<svg viewBox="0 0 600 210" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="210" fill="#0F172A"/><rect x="150" y="22" width="300" height="156" rx="16" fill="#1E293B" stroke="#38BDF8" stroke-width="4"/><text x="300" y="88" text-anchor="middle" font-size="22" font-weight="bold" fill="#38BDF8">SUPERCOMPUTER</text><text x="300" y="122" text-anchor="middle" font-size="16" font-weight="bold" fill="#FACC15">OF THE WORLD</text><circle cx="90" cy="165" r="18" fill="#FDBA74"/><circle cx="510" cy="165" r="18" fill="#FDBA74"/></svg>`,
-      ending: `<svg viewBox="0 0 600 210" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="210" fill="#DCFCE7"/><circle cx="515" cy="48" r="28" fill="#FACC15"/><rect x="0" y="145" width="600" height="65" fill="#22C55E"/><circle cx="205" cy="115" r="24" fill="#FDBA74"/><circle cx="395" cy="115" r="24" fill="#FDBA74"/><circle cx="300" cy="158" r="18" fill="#FFFFFF" stroke="#0F172A" stroke-width="3"/><text x="300" y="62" text-anchor="middle" font-size="20" font-weight="bold" fill="#166534">George &amp; Tommy — Friends!</text></svg>`
-    };
-    return scenes[type] || scenes.intro;
-  }
-
-  // Render Story
+  // Render ENTIRE story continuously (all 8 pages in one smooth flow)
   function renderStory() {
-    pagePills.innerHTML = "";
-    pages.forEach((p) => {
-      const btn = document.createElement("button");
-      btn.className = `page-pill ${!state.viewAllPages && state.currentPage === p.pageNumber ? "active" : ""}`;
-      btn.textContent = String(p.pageNumber);
-      btn.addEventListener("click", () => {
-        state.viewAllPages = false;
-        state.currentPage = p.pageNumber;
-        renderStory();
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      });
-      pagePills.appendChild(btn);
-    });
+    storyContainer.innerHTML = "";
+    let globalPassageNum = 0;
 
-    viewAllBtn.textContent = state.viewAllPages ? "عرض صفحة واحدة" : "عرض كل الصفحات";
-    pageNavFooter.style.display = state.viewAllPages ? "none" : "flex";
-    pageIndicator.textContent = `صفحة ${state.currentPage} من ${pages.length}`;
-    prevPageBtn.disabled = state.currentPage <= 1;
-    nextPageBtn.disabled = state.currentPage >= pages.length;
+    pages.forEach((page) => {
+      const section = document.createElement("section");
+      section.className = "page-section";
 
-    const pagesToShow = state.viewAllPages
-      ? pages
-      : pages.filter((p) => p.pageNumber === state.currentPage);
-
-    pagesContainer.innerHTML = "";
-
-    pagesToShow.forEach((page) => {
-      const card = document.createElement("article");
-      card.className = "page-card";
-
-      const showScan = !!state.showScanByPage[page.pageNumber];
-      const header = document.createElement("div");
-      header.className = "page-card-header";
-      header.innerHTML = `
-        <div class="page-titles">
-          <h2>${page.sceneTitle}</h2>
-          <p dir="rtl">${page.sceneTitleAr}</p>
+      const divider = document.createElement("div");
+      divider.className = "page-divider";
+      divider.innerHTML = `
+        <div class="page-divider-left">
+          <span class="page-num-label">Page ${page.pageNumber}</span>
+          <h2 class="page-section-title">${page.sceneTitle}</h2>
         </div>
-        <div class="control-group">
-          <button class="btn btn-outline btn-xs toggle-scan-btn">${showScan ? "🎨 عرض الرسم التوضيحي" : "📄 عرض صفحة الكتاب الأصلية"}</button>
-          <span class="page-badge">Page ${page.pageNumber} / ${pages.length}</span>
-        </div>
+        <button class="scan-link-btn" dir="rtl">عرض صفحة الكتاب (${page.pageNumber})</button>
       `;
-      header.querySelector(".toggle-scan-btn").addEventListener("click", () => {
-        state.showScanByPage[page.pageNumber] = !state.showScanByPage[page.pageNumber];
-        renderStory();
+      divider.querySelector(".scan-link-btn").addEventListener("click", () => {
+        openScanModal(page.scanImage, `صفحة الكتاب الأصلية — صفحة ${page.pageNumber}`);
       });
-      card.appendChild(header);
+      section.appendChild(divider);
 
-      const visual = document.createElement("div");
-      visual.className = "page-visual";
-      if (showScan) {
-        visual.innerHTML = `<div class="scene-scan-box"><img src="${page.scanImage}" alt="Book page ${page.pageNumber}" loading="lazy" /></div>`;
-      } else {
-        visual.innerHTML = `<div class="scene-svg-box">${getSceneSVG(page.illustration)}</div>`;
-      }
-      card.appendChild(visual);
-
-      const list = document.createElement("div");
-      list.className = "passages-list";
-
-      page.passages.forEach((pas, idx) => {
+      page.passages.forEach((pas) => {
+        globalPassageNum++;
         const box = document.createElement("div");
         box.className = "passage-box";
         box.dataset.passageId = pas.id;
+        if (state.playingPassageId === pas.id) box.classList.add("playing");
 
         const toolbar = document.createElement("div");
         toolbar.className = "passage-toolbar";
@@ -494,21 +415,21 @@
 
         toolbar.innerHTML = `
           <div class="passage-actions">
-            <button class="btn btn-primary btn-xs play-passage-btn" data-passage-id="${pas.id}">▶ تشغيل المقطع</button>
-            <button class="btn ${isRepeat ? "btn-primary" : "btn-outline"} btn-xs repeat-btn" title="تكرار المقطع">🔁 ${isRepeat ? "تكرار مفعّل" : "تكرار"}</button>
+            <button class="btn btn-primary btn-xs play-passage-btn" data-passage-id="${pas.id}">استماع للمقطع</button>
+            <button class="btn ${isRepeat ? "btn-primary" : "btn-outline"} btn-xs repeat-btn">${isRepeat ? "التكرار مفعّل" : "تكرار"}</button>
           </div>
           <div class="passage-actions">
-            <span class="muted">المقطع ${idx + 1}</span>
-            <button class="btn btn-outline btn-xs trans-btn">${showTrans ? "إخفاء الترجمة" : "🌐 ترجمة المقطع"}</button>
+            <span class="muted">المقطع ${globalPassageNum}</span>
+            <button class="btn btn-outline btn-xs trans-btn">${showTrans ? "إخفاء الترجمة" : "الترجمة"}</button>
           </div>
         `;
 
         toolbar.querySelector(".play-passage-btn").addEventListener("click", () => {
           if (state.playingPassageId === pas.id) {
-            stopSpeech();
+            stopAllAudio();
           } else {
             state.isPlayingAll = false;
-            speakPassage(pas.id);
+            playPassage(pas.id);
           }
         });
 
@@ -537,69 +458,43 @@
           box.appendChild(trans);
         }
 
-        list.appendChild(box);
+        section.appendChild(box);
       });
 
-      card.appendChild(list);
-      pagesContainer.appendChild(card);
+      storyContainer.appendChild(section);
     });
 
     updateAudioButtons();
   }
 
-  prevPageBtn.addEventListener("click", () => {
-    if (state.currentPage > 1) {
-      state.currentPage--;
-      renderStory();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  });
-
-  nextPageBtn.addEventListener("click", () => {
-    if (state.currentPage < pages.length) {
-      state.currentPage++;
-      renderStory();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  });
-
-  viewAllBtn.addEventListener("click", () => {
-    state.viewAllPages = !state.viewAllPages;
-    renderStory();
-  });
-
-  // Render Activities (Pages 9 & 10)
+  // Render Activities
   function renderActivities() {
     document.getElementById("toggle-activity-scans").addEventListener("click", () => {
       const drawer = document.getElementById("activity-scans-drawer");
       drawer.hidden = !drawer.hidden;
     });
 
-    // 1. Before You Read vocab cards
     const vocabGrid = document.getElementById("vocab-cards-grid");
     vocabGrid.innerHTML = "";
     activities.beforeReadingWords.forEach((item) => {
       const card = document.createElement("div");
       card.className = "vocab-card";
       card.dir = "ltr";
-      const cleanSpeechWord = item.word.replace(/\s*\(.*?\)/g, "");
       card.innerHTML = `
         <div class="vocab-top">
           <span class="vocab-word">${item.word}</span>
-          <button class="btn btn-outline btn-xs speak-vocab-btn">🔊</button>
+          <button class="btn btn-outline btn-xs">استمع</button>
         </div>
         <div class="vocab-pos">${item.pos}</div>
         <div class="vocab-ar" dir="rtl">${item.ar}</div>
         <p class="vocab-ex">"${item.example}"</p>
       `;
-      card.addEventListener("click", () => speakText(cleanSpeechWord, 0.9));
+      card.addEventListener("click", () => speakWord(item.word));
       vocabGrid.appendChild(card);
     });
 
-    // 2. Matching Game
     renderMatchingGame();
 
-    // 3. Comprehension Questions
     const compList = document.getElementById("comprehension-list");
     compList.innerHTML = "";
     activities.comprehensionQuestions.forEach((q, idx) => {
@@ -608,23 +503,23 @@
       item.innerHTML = `
         <p class="comp-q-en" dir="ltr">${idx + 1}. ${q.en}</p>
         <p class="comp-q-ar">${q.ar}</p>
-        <input type="text" class="comp-input" dir="ltr" placeholder="Write your answer in English here..." />
+        <input type="text" class="comp-input" dir="ltr" placeholder="Write your answer in English..." />
         <div class="control-group">
-          <button class="btn btn-outline btn-xs listen-q-btn">🔊 استمع للسؤال</button>
-          <button class="btn btn-primary btn-xs show-ans-btn">👁️ إظهار الإجابة النموذجية</button>
+          <button class="btn btn-outline btn-xs listen-q-btn">استماع للسؤال</button>
+          <button class="btn btn-primary btn-xs show-ans-btn">عرض الإجابة النموذجية</button>
         </div>
         <div class="comp-answer" hidden>
-          <p dir="ltr" style="margin:0 0 4px; font-weight:700;">${q.answerEn}</p>
+          <p dir="ltr" style="margin:0 0 4px; font-weight:600;">${q.answerEn}</p>
           <p style="margin:0; font-size:0.9rem;">${q.answerAr}</p>
-          <button class="btn btn-outline btn-xs listen-a-btn" style="margin-top:6px;">🔊 استمع للإجابة</button>
+          <button class="btn btn-outline btn-xs listen-a-btn" style="margin-top:8px;">استماع للإجابة</button>
         </div>
       `;
-      item.querySelector(".listen-q-btn").addEventListener("click", () => speakText(q.en, 0.9));
+      item.querySelector(".listen-q-btn").addEventListener("click", () => playAudioFile(`assets/audio/activities/${q.id}_q.mp3`, state.rate));
       const ansBox = item.querySelector(".comp-answer");
       item.querySelector(".show-ans-btn").addEventListener("click", () => {
         ansBox.hidden = !ansBox.hidden;
       });
-      item.querySelector(".listen-a-btn").addEventListener("click", () => speakText(q.answerEn, 0.9));
+      item.querySelector(".listen-a-btn").addEventListener("click", () => playAudioFile(`assets/audio/activities/${q.id}_a.mp3`, state.rate));
       compList.appendChild(item);
     });
   }
@@ -650,11 +545,10 @@
       const btn = document.createElement("button");
       btn.className = "match-item";
       btn.dataset.id = w.id;
-      btn.dataset.answerId = w.answerId;
       btn.innerHTML = `<span>${w.word}</span><span class="muted" style="font-size:0.82rem;">${w.wordAr}</span>`;
       btn.addEventListener("click", () => {
         if (state.matchedIds.has(w.id)) return;
-        speakText(w.word, 0.9);
+        speakWord(w.word);
         leftCol.querySelectorAll(".match-item").forEach((b) => b.classList.remove("selected"));
         btn.classList.add("selected");
         state.matchSelectedWord = w;
@@ -665,19 +559,19 @@
     options.forEach((opt) => {
       const btn = document.createElement("button");
       btn.className = "match-item";
-      btn.dataset.optId = opt.id;
       btn.innerHTML = `<span>${opt.text}</span><span class="muted" style="font-size:0.82rem;">${opt.textAr}</span>`;
       btn.addEventListener("click", () => {
         if (!state.matchSelectedWord || btn.classList.contains("matched")) return;
         const target = state.matchSelectedWord;
         if (opt.id === target.answerId) {
           state.matchedIds.add(target.id);
-          leftCol.querySelector(`[data-id="${target.id}"]`).classList.remove("selected");
-          leftCol.querySelector(`[data-id="${target.id}"]`).classList.add("matched");
+          const leftBtn = leftCol.querySelector(`[data-id="${target.id}"]`);
+          leftBtn.classList.remove("selected");
+          leftBtn.classList.add("matched");
           btn.classList.add("matched");
           state.matchSelectedWord = null;
           scoreEl.textContent = `${state.matchedIds.size} / 5`;
-          speakText(opt.text, 0.9);
+          speakWord(opt.text);
         } else {
           btn.classList.add("wrong");
           setTimeout(() => btn.classList.remove("wrong"), 450);
@@ -703,8 +597,8 @@
     if (!list.length) {
       wordbookGrid.innerHTML = `
         <div class="empty-state">
-          <p style="font-size:1.05rem; font-weight:700; margin:0 0 6px;">قاموسكِ الشخصي فارغ حالياً</p>
-          <p style="margin:0;">اضغطي على أي كلمة في القصة ثم اختاري <strong>☆ حفظ</strong> لإضافتها هنا للمراجعة.</p>
+          <p style="font-size:1rem; font-weight:600; margin:0 0 6px;">لا توجد كلمات محفوظة حالياً</p>
+          <p style="margin:0;">اضغطي على أي كلمة أثناء القراءة ثم اختاري <strong>حفظ</strong> لإضافتها هنا.</p>
         </div>
       `;
       return;
@@ -719,8 +613,8 @@
         <div class="vocab-top">
           <span class="vocab-word">${k}</span>
           <div class="control-group">
-            <button class="btn btn-outline btn-xs speak-wb-btn">🔊</button>
-            <button class="btn btn-ghost btn-xs del-wb-btn" title="حذف">✕</button>
+            <button class="btn btn-outline btn-xs speak-wb-btn">استمع</button>
+            <button class="btn btn-ghost btn-xs del-wb-btn" title="حذف">&times;</button>
           </div>
         </div>
         <div class="vocab-pos">${entry.pos}</div>
@@ -729,7 +623,7 @@
       `;
       card.querySelector(".speak-wb-btn").addEventListener("click", (e) => {
         e.stopPropagation();
-        speakText(k, 0.9);
+        speakWord(k);
       });
       card.querySelector(".del-wb-btn").addEventListener("click", (e) => {
         e.stopPropagation();

@@ -3,115 +3,103 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>The Crazy Computer — Interactive Story &amp; Audio Reader</title>
+  <title>The Crazy Computer — Interactive Audio Reader</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="theme-paper">
-  <!-- Top App Bar -->
+  <!-- Minimalist Sticky Reader Header -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">🖥️</div>
-        <div>
+        <div class="brand-titles">
           <h1 class="brand-title">The Crazy Computer</h1>
-          <p class="brand-sub" dir="rtl">الحاسوب المجنون • بقلم Sue Clarke</p>
+          <p class="brand-sub" dir="rtl">الحاسوب المجنون &middot; Sue Clarke &middot; قارئ صوتي تفاعلي</p>
         </div>
       </div>
 
-      <nav class="nav-tabs" aria-label="Main sections" dir="rtl">
-        <button class="nav-tab active" data-tab="story">📖 القصة</button>
-        <button class="nav-tab" data-tab="activities">🧩 الأنشطة</button>
-        <button class="nav-tab" data-tab="wordbook">⭐ قاموسي <span id="wordbook-count" class="badge">0</span></button>
+      <nav class="nav-tabs" aria-label="الأقسام" dir="rtl">
+        <button class="nav-tab active" data-tab="story">القصة كاملة</button>
+        <button class="nav-tab" data-tab="activities">الأنشطة والتدريبات</button>
+        <button class="nav-tab" data-tab="wordbook">قاموسي <span id="wordbook-count" class="count-pill">0</span></button>
       </nav>
 
       <div class="topbar-actions">
-        <button id="theme-toggle" class="icon-btn" title="تبديل الوضع الليلي / الورقي" aria-label="Toggle theme">🌙</button>
+        <button id="theme-toggle" class="icon-btn" title="الوضع الليلي / النهاري" aria-label="Toggle theme">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
       </div>
     </div>
 
-    <!-- Audio & Reading Controls Bar -->
+    <!-- Refined Audio Control Strip -->
     <div class="controls-bar" dir="rtl">
       <div class="controls-inner">
         <div class="control-group">
           <button id="play-all-btn" class="btn btn-primary btn-sm">
-            <span id="play-all-icon">▶</span>
-            <span id="play-all-label">تشغيل القصة كاملة</span>
+            <svg class="icon-svg-sm" id="play-all-svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <span id="play-all-label">الاستماع للقصة كاملة</span>
           </button>
-          <button id="stop-all-btn" class="btn btn-ghost btn-sm" hidden>⏹ إيقاف</button>
+          <button id="stop-all-btn" class="btn btn-ghost btn-sm" hidden>إيقاف</button>
         </div>
 
         <div class="control-group">
-          <label for="speed-select" class="control-label">السرعة:</label>
+          <label for="speed-select" class="control-label">سرعة القراءة</label>
           <select id="speed-select" class="select-sm">
-            <option value="0.7">0.7x بطيء</option>
-            <option value="0.85" selected>0.85x مريح</option>
-            <option value="1.0">1.0x طبيعي</option>
-            <option value="1.15">1.15x سريع</option>
-          </select>
-        </div>
-
-        <div class="control-group">
-          <label for="voice-select" class="control-label">الصوت:</label>
-          <select id="voice-select" class="select-sm voice-select">
-            <option value="">جاري تحميل الأصوات...</option>
+            <option value="0.75">0.75x</option>
+            <option value="0.85">0.85x</option>
+            <option value="1.0" selected>1.0x</option>
+            <option value="1.15">1.15x</option>
           </select>
         </div>
 
         <label class="toggle-chip" title="نطق الكلمة تلقائياً عند الضغط عليها">
           <input type="checkbox" id="auto-speak-word" checked />
-          <span>🔊 نطق الكلمة عند الضغط</span>
+          <span>نطق الكلمة عند الضغط</span>
+        </label>
+
+        <label class="toggle-chip" title="إظهار الترجمة العربية أسفل جميع المقاطع">
+          <input type="checkbox" id="show-all-trans" />
+          <span>إظهار الترجمة للجميع</span>
         </label>
       </div>
     </div>
   </header>
 
   <main class="main-container">
-    <!-- TAB 1: STORY -->
+    <!-- TAB 1: FULL CONTINUOUS STORY -->
     <section id="tab-story" class="tab-panel active">
-      <!-- Page Stepper -->
-      <div class="page-stepper" dir="rtl">
-        <span class="stepper-label">صفحات القصة:</span>
-        <div id="page-pills" class="page-pills"></div>
-        <button id="view-all-pages-btn" class="btn btn-outline btn-xs">عرض كل الصفحات</button>
+      <div class="reader-intro" dir="rtl">
+        <div class="reader-intro-meta">
+          <span class="voice-tag">صوت عصبي طبيعي &middot; British English (Sonia Neural)</span>
+          <span class="hint-text">اضغطي على أي كلمة لمعناها ونطقها، أو شغّلي أي مقطع للاستماع مع تتبع الكلمات.</span>
+        </div>
       </div>
 
-      <div class="tip-banner" dir="rtl">
-        💡 <strong>نصيحة:</strong> اضغطي على <strong>أي كلمة</strong> في القصة لمعرفة معناها بالعربية وسماع نطقها، أو اضغطي <strong>▶ تشغيل المقطع</strong> للاستماع مع تتبع الكلمات!
-      </div>
-
-      <!-- Pages Container -->
-      <div id="story-pages-container" class="story-pages"></div>
-
-      <!-- Prev / Next Page Footer -->
-      <div id="page-nav-footer" class="page-nav-footer" dir="rtl">
-        <button id="prev-page-btn" class="btn btn-outline">→ الصفحة السابقة</button>
-        <span id="page-indicator" class="page-indicator">صفحة 1 من 8</span>
-        <button id="next-page-btn" class="btn btn-primary">الصفحة التالية ←</button>
-      </div>
+      <!-- Continuous Full Story Container (All 8 Pages in One Smooth Flow) -->
+      <div id="story-continuous-container" class="story-flow"></div>
     </section>
 
     <!-- TAB 2: ACTIVITIES (Pages 9 & 10) -->
     <section id="tab-activities" class="tab-panel" dir="rtl">
-      <div class="activities-header">
+      <div class="section-header">
         <div>
-          <h2>أنشطة الكتاب التفاعلية</h2>
-          <p class="muted">جميع تمارين صفحتي 9 و 10 من القصة مع النطق الصوتي والترجمة</p>
+          <h2>الأنشطة والتدريبات</h2>
+          <p class="muted">تمارين الكتاب (صفحتا 9 و 10) مع النطق الصوتي والترجمة</p>
         </div>
-        <button id="toggle-activity-scans" class="btn btn-outline btn-sm">📄 عرض صور صفحات التمارين (9-10)</button>
+        <button id="toggle-activity-scans" class="btn btn-outline btn-sm">عرض الصفحات الأصلية (9–10)</button>
       </div>
 
       <div id="activity-scans-drawer" class="scans-drawer" hidden>
         <div class="scans-grid">
           <figure>
             <img src="assets/scans/09_image_20261212_170032.jpg" alt="Page 9 Activities" loading="lazy" />
-            <figcaption>صفحة 9 — Before you read</figcaption>
+            <figcaption>صفحة 9 &mdash; Before you read</figcaption>
           </figure>
           <figure>
             <img src="assets/scans/10_image_20261212_170041.jpg" alt="Page 10 Activities" loading="lazy" />
-            <figcaption>صفحة 10 — Match &amp; After you read</figcaption>
+            <figcaption>صفحة 10 &mdash; Match &amp; After you read</figcaption>
           </figure>
         </div>
       </div>
@@ -119,8 +107,8 @@
       <!-- Activity 1: Before You Read -->
       <div class="activity-card">
         <div class="activity-title-row">
-          <h3>1️⃣ كلمات قبل القراءة (Before You Read — صفحة 9)</h3>
-          <span class="muted">اضغطي على البطاقة لقلبها أو على 🔊 لسماع النطق</span>
+          <h3>أولاً: مفردات ما قبل القراءة (Before You Read)</h3>
+          <span class="muted">اضغطي على أي بطاقة للاستماع إلى النطق</span>
         </div>
         <div id="vocab-cards-grid" class="vocab-grid"></div>
       </div>
@@ -128,20 +116,20 @@
       <!-- Activity 2: Match Words with Meanings -->
       <div class="activity-card">
         <div class="activity-title-row">
-          <h3>2️⃣ وصّلي الكلمة بمعناها (Match the words — صفحة 10)</h3>
+          <h3>ثانياً: مطابقة الكلمات بالمعاني (Match the Words)</h3>
           <div class="quiz-actions">
             <span id="match-score" class="score-pill">0 / 5</span>
-            <button id="reset-match-btn" class="btn btn-ghost btn-xs">إعادة المحاولة ↻</button>
+            <button id="reset-match-btn" class="btn btn-ghost btn-xs">إعادة</button>
           </div>
         </div>
-        <p class="muted mb-12">اختاري كلمة من اليمين (أو اضغطيها) ثم اختاري معناها المطابق من اليسار:</p>
+        <p class="muted mb-14">اختاري الكلمة من العمود الأيسر ثم اختاري مرادفها الصحيح من العمود الأيمن:</p>
         <div id="matching-game" class="matching-game" dir="ltr"></div>
       </div>
 
       <!-- Activity 3: After You Read -->
       <div class="activity-card">
         <div class="activity-title-row">
-          <h3>3️⃣ أسئلة الفهم بعد القراءة (After You Read — صفحة 10)</h3>
+          <h3>ثالثاً: أسئلة الفهم والاستيعاب (After You Read)</h3>
         </div>
         <div id="comprehension-list" class="comprehension-list"></div>
       </div>
@@ -149,10 +137,10 @@
 
     <!-- TAB 3: MY WORDBOOK -->
     <section id="tab-wordbook" class="tab-panel" dir="rtl">
-      <div class="activities-header">
+      <div class="section-header">
         <div>
-          <h2>⭐ قاموسي الشخصي</h2>
-          <p class="muted">الكلمات التي قمتِ بحفظها أثناء قراءة القصة لمراجعتها لاحقاً</p>
+          <h2>قاموسي الشخصي</h2>
+          <p class="muted">الكلمات المحفوظة أثناء القراءة للمراجعة والاستماع</p>
         </div>
         <div class="control-group">
           <input type="search" id="wordbook-search" class="input-sm" placeholder="ابحثي عن كلمة..." />
@@ -163,7 +151,7 @@
     </section>
   </main>
 
-  <!-- Word Inspector Popover / Bottom Sheet -->
+  <!-- Word Inspector Popover -->
   <div id="word-popover" class="word-popover" hidden role="dialog" aria-live="polite">
     <div class="popover-header">
       <div class="popover-word-wrap">
@@ -171,19 +159,32 @@
         <span id="pop-pos" class="pop-pos" dir="rtl">اسم</span>
       </div>
       <div class="popover-btns">
-        <button id="pop-speak-btn" class="btn btn-primary btn-xs" title="استمع للنطق">🔊 استمع</button>
-        <button id="pop-save-btn" class="btn btn-outline btn-xs" title="حفظ في قاموسي">☆ حفظ</button>
-        <button id="pop-close-btn" class="icon-btn-sm" aria-label="Close">✕</button>
+        <button id="pop-speak-btn" class="btn btn-primary btn-xs" title="استمع للنطق">استمع</button>
+        <button id="pop-save-btn" class="btn btn-outline btn-xs" title="حفظ في قاموسي">حفظ</button>
+        <button id="pop-close-btn" class="icon-btn-sm" aria-label="إغلاق">&times;</button>
       </div>
     </div>
     <div class="popover-body" dir="rtl">
-      <p id="pop-ar" class="pop-ar">حاسوب / كمبيوتر</p>
-      <p id="pop-en" class="pop-en" dir="ltr">An electronic machine for storing and processing data.</p>
+      <p id="pop-ar" class="pop-ar"></p>
+      <p id="pop-en" class="pop-en" dir="ltr"></p>
       <p id="pop-base" class="pop-base" hidden></p>
     </div>
   </div>
 
+  <!-- Original Page Scan Lightbox Modal -->
+  <div id="scan-modal" class="scan-modal" hidden>
+    <div class="scan-modal-backdrop" id="scan-modal-backdrop"></div>
+    <div class="scan-modal-content">
+      <div class="scan-modal-bar" dir="rtl">
+        <span id="scan-modal-title" class="scan-modal-title">الصفحة الأصلية</span>
+        <button id="scan-modal-close" class="icon-btn-sm" aria-label="إغلاق">&times;</button>
+      </div>
+      <img id="scan-modal-img" src="" alt="Original Book Page" />
+    </div>
+  </div>
+
   <script src="data/story-data.js"></script>
+  <script src="data/audio-manifest.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
