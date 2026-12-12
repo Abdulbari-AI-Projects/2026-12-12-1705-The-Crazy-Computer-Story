@@ -317,6 +317,29 @@ body {
   color: var(--primary);
 }
 
+.story-figure {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.story-figure img {
+  width: 100%;
+  max-height: 360px;
+  object-fit: cover;
+  display: block;
+}
+
+.story-figure figcaption {
+  padding: 10px 16px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+  font-style: italic;
+}
+
 /* Passage Block */
 .passage-box {
   background: var(--surface);

@@ -32,6 +32,8 @@ window.STORY_DATA = {
       sceneTitle: "George's Bedroom",
       sceneTitleAr: "غرفة نوم جورج",
       scanImage: "assets/scans/02_image_20261212_165925.jpg",
+      illustrationImage: "assets/illustrations/page2.jpg",
+      illustrationCaption: "George playing football alone on his computer in his bedroom.",
       illustration: "goal",
       passages: [
         {
@@ -51,6 +53,8 @@ window.STORY_DATA = {
       sceneTitle: "The Talking Computer",
       sceneTitleAr: "الحاسوب المتكلّم",
       scanImage: "assets/scans/03_image_20261212_165933.jpg",
+      illustrationImage: "assets/illustrations/page3.jpg",
+      illustrationCaption: "Suddenly the computer speaks to George.",
       illustration: "talking",
       passages: [
         {
@@ -75,6 +79,8 @@ window.STORY_DATA = {
       sceneTitle: "Pizza & Arms & Legs!",
       sceneTitleAr: "البيتزا والأذرع والسيقان!",
       scanImage: "assets/scans/04_image_20261212_165949.jpg",
+      illustrationImage: "assets/illustrations/page4.jpg",
+      illustrationCaption: "Arms and legs sprout from the computer as it takes George's pizza.",
       illustration: "pizza",
       passages: [
         {
@@ -123,6 +129,8 @@ window.STORY_DATA = {
       sceneTitle: "The Explosion!",
       sceneTitleAr: "الانفجار!",
       scanImage: "assets/scans/06_image_20261212_170006.jpg",
+      illustrationImage: "assets/illustrations/page6.jpg",
+      illustrationCaption: "The crazy computer connects to the library computers (original book illustration).",
       illustration: "evil-power",
       passages: [
         {
@@ -147,6 +155,8 @@ window.STORY_DATA = {
       sceneTitle: "Supercomputer of the World",
       sceneTitleAr: "الحاسوب الخارق في العالم",
       scanImage: "assets/scans/07_image_20261212_170017.jpg",
+      illustrationImage: "assets/illustrations/page7.jpg",
+      illustrationCaption: "George and Tommy face the Supercomputer in the library (original book illustration).",
       illustration: "supercomputer",
       passages: [
         {

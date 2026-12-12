@@ -136,7 +136,7 @@
     } else if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(key);
-      utt.lang = "en-GB";
+      utt.lang = "en-US";
       window.speechSynthesis.speak(utt);
     }
   }
@@ -399,6 +399,16 @@
         openScanModal(page.scanImage, `صفحة الكتاب الأصلية — صفحة ${page.pageNumber}`);
       });
       section.appendChild(divider);
+
+      if (page.illustrationImage) {
+        const fig = document.createElement("figure");
+        fig.className = "story-figure";
+        fig.innerHTML = `
+          <img src="${page.illustrationImage}" alt="${page.sceneTitle}" loading="lazy" />
+          ${page.illustrationCaption ? `<figcaption>${page.illustrationCaption}</figcaption>` : ""}
+        `;
+        section.appendChild(fig);
+      }
 
       page.passages.forEach((pas) => {
         globalPassageNum++;
