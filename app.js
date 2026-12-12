@@ -13,7 +13,10 @@
     wordbook: JSON.parse(localStorage.getItem("crazy_computer_wordbook") || "[]"),
     rate: parseFloat(localStorage.getItem("crazy_computer_rate") || "1.0"),
     matchSelectedWord: null,
-    matchedIds: new Set()
+    matchedIds: new Set(),
+    showVocabTransAll: false,
+    showVocabTransByIdx: {},
+    showMatchTrans: false
   };
 
   // Dedicated studio audio players
@@ -478,31 +481,65 @@
   }
 
   // Render Activities
-  function renderActivities() {
-    document.getElementById("toggle-activity-scans").addEventListener("click", () => {
-      const drawer = document.getElementById("activity-scans-drawer");
-      drawer.hidden = !drawer.hidden;
-    });
-
+  function renderVocabCards() {
     const vocabGrid = document.getElementById("vocab-cards-grid");
+    const toggleBtn = document.getElementById("toggle-vocab-trans-btn");
+    if (toggleBtn) {
+      toggleBtn.textContent = state.showVocabTransAll ? "إخفاء الترجمة" : "إظهار الترجمة";
+    }
     vocabGrid.innerHTML = "";
-    activities.beforeReadingWords.forEach((item) => {
+    activities.beforeReadingWords.forEach((item, idx) => {
+      const showAr = state.showVocabTransAll || !!state.showVocabTransByIdx[idx];
       const card = document.createElement("div");
       card.className = "vocab-card";
       card.dir = "ltr";
       card.innerHTML = `
         <div class="vocab-top">
           <span class="vocab-word">${item.word}</span>
-          <button class="btn btn-outline btn-xs">استمع</button>
+          <div class="control-group">
+            <button class="btn btn-outline btn-xs speak-v-btn">استمع</button>
+            <button class="btn btn-ghost btn-xs reveal-v-btn">${showAr ? "إخفاء" : "المعنى"}</button>
+          </div>
         </div>
         <div class="vocab-pos">${item.pos}</div>
-        <div class="vocab-ar" dir="rtl">${item.ar}</div>
+        ${showAr ? `<div class="vocab-ar" dir="rtl">${item.ar}</div>` : ""}
         <p class="vocab-ex">"${item.example}"</p>
       `;
+      card.querySelector(".speak-v-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        speakWord(item.word);
+      });
+      card.querySelector(".reveal-v-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.showVocabTransByIdx[idx] = !showAr;
+        renderVocabCards();
+      });
       card.addEventListener("click", () => speakWord(item.word));
       vocabGrid.appendChild(card);
     });
+  }
 
+  function renderActivities() {
+    document.getElementById("toggle-activity-scans").addEventListener("click", () => {
+      const drawer = document.getElementById("activity-scans-drawer");
+      drawer.hidden = !drawer.hidden;
+    });
+
+    document.getElementById("toggle-vocab-trans-btn").addEventListener("click", () => {
+      state.showVocabTransAll = !state.showVocabTransAll;
+      state.showVocabTransByIdx = {};
+      renderVocabCards();
+    });
+
+    document.getElementById("toggle-match-trans-btn").addEventListener("click", () => {
+      state.showMatchTrans = !state.showMatchTrans;
+      document.getElementById("toggle-match-trans-btn").textContent = state.showMatchTrans ? "إخفاء الترجمة" : "إظهار الترجمة";
+      document.querySelectorAll(".match-trans").forEach((el) => {
+        el.hidden = !state.showMatchTrans;
+      });
+    });
+
+    renderVocabCards();
     renderMatchingGame();
 
     const compList = document.getElementById("comprehension-list");
@@ -512,10 +549,11 @@
       item.className = "comp-item";
       item.innerHTML = `
         <p class="comp-q-en" dir="ltr">${idx + 1}. ${q.en}</p>
-        <p class="comp-q-ar">${q.ar}</p>
+        <p class="comp-q-ar" hidden>${q.ar}</p>
         <input type="text" class="comp-input" dir="ltr" placeholder="Write your answer in English..." />
         <div class="control-group">
           <button class="btn btn-outline btn-xs listen-q-btn">استماع للسؤال</button>
+          <button class="btn btn-ghost btn-xs trans-q-btn">ترجمة السؤال</button>
           <button class="btn btn-primary btn-xs show-ans-btn">عرض الإجابة النموذجية</button>
         </div>
         <div class="comp-answer" hidden>
@@ -525,6 +563,12 @@
         </div>
       `;
       item.querySelector(".listen-q-btn").addEventListener("click", () => playAudioFile(`assets/audio/activities/${q.id}_q.mp3`, state.rate));
+      const qArEl = item.querySelector(".comp-q-ar");
+      const transQBtn = item.querySelector(".trans-q-btn");
+      transQBtn.addEventListener("click", () => {
+        qArEl.hidden = !qArEl.hidden;
+        transQBtn.textContent = qArEl.hidden ? "ترجمة السؤال" : "إخفاء الترجمة";
+      });
       const ansBox = item.querySelector(".comp-answer");
       item.querySelector(".show-ans-btn").addEventListener("click", () => {
         ansBox.hidden = !ansBox.hidden;
@@ -555,7 +599,7 @@
       const btn = document.createElement("button");
       btn.className = "match-item";
       btn.dataset.id = w.id;
-      btn.innerHTML = `<span>${w.word}</span><span class="muted" style="font-size:0.82rem;">${w.wordAr}</span>`;
+      btn.innerHTML = `<span>${w.word}</span><span class="muted match-trans" style="font-size:0.82rem;" ${state.showMatchTrans ? "" : "hidden"}>${w.wordAr}</span>`;
       btn.addEventListener("click", () => {
         if (state.matchedIds.has(w.id)) return;
         speakWord(w.word);
@@ -569,7 +613,7 @@
     options.forEach((opt) => {
       const btn = document.createElement("button");
       btn.className = "match-item";
-      btn.innerHTML = `<span>${opt.text}</span><span class="muted" style="font-size:0.82rem;">${opt.textAr}</span>`;
+      btn.innerHTML = `<span>${opt.text}</span><span class="muted match-trans" style="font-size:0.82rem;" ${state.showMatchTrans ? "" : "hidden"}>${opt.textAr}</span>`;
       btn.addEventListener("click", () => {
         if (!state.matchSelectedWord || btn.classList.contains("matched")) return;
         const target = state.matchSelectedWord;

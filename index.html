@@ -108,8 +108,11 @@
       <div class="activity-card">
         <div class="activity-title-row">
           <h3>أولاً: مفردات ما قبل القراءة (Before You Read)</h3>
-          <span class="muted">اضغطي على أي بطاقة للاستماع إلى النطق</span>
+          <div class="quiz-actions">
+            <button id="toggle-vocab-trans-btn" class="btn btn-outline btn-xs">إظهار الترجمة</button>
+          </div>
         </div>
+        <p class="muted mb-14">اضغطي على الكلمة للاستماع إلى النطق، أو على «المعنى» لإظهار ترجمتها.</p>
         <div id="vocab-cards-grid" class="vocab-grid"></div>
       </div>
 
@@ -118,6 +121,7 @@
         <div class="activity-title-row">
           <h3>ثانياً: مطابقة الكلمات بالمعاني (Match the Words)</h3>
           <div class="quiz-actions">
+            <button id="toggle-match-trans-btn" class="btn btn-outline btn-xs">إظهار الترجمة</button>
             <span id="match-score" class="score-pill">0 / 5</span>
             <button id="reset-match-btn" class="btn btn-ghost btn-xs">إعادة</button>
           </div>
